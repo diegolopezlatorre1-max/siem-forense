@@ -17,6 +17,9 @@ export interface UsuariosRepository {
   buscarPorId(id: number): Promise<UsuarioEntity | null>;
   listar(): Promise<UsuarioEntity[]>;
   crear(datos: NuevoUsuario): Promise<UsuarioEntity>;
+  contarAdmins(): Promise<number>;
+  /** Borra el usuario. Sus refresh tokens caen en cascada y sus alertas quedan sin asignar. */
+  borrar(id: number): Promise<void>;
 }
 
 @Injectable()
@@ -37,5 +40,13 @@ export class TypeOrmUsuariosRepository implements UsuariosRepository {
 
   crear(datos: NuevoUsuario): Promise<UsuarioEntity> {
     return this.repo.save(this.repo.create({ ...datos, activo: true }));
+  }
+
+  contarAdmins(): Promise<number> {
+    return this.repo.countBy({ rol: 'admin' });
+  }
+
+  async borrar(id: number): Promise<void> {
+    await this.repo.delete({ id });
   }
 }

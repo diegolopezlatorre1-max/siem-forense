@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import type { CrearUsuario, Problem, UsuarioPublico } from '@siem/shared';
 
 import { extraerProblem } from '../api/http.js';
-import { crearUsuario, listarUsuarios } from '../api/users.api.js';
+import { borrarUsuario, crearUsuario, listarUsuarios } from '../api/users.api.js';
 
 type Estado = 'idle' | 'loading' | 'success' | 'error';
 
@@ -55,5 +55,40 @@ export const useUsersStore = defineStore('users', () => {
     }
   }
 
-  return { byId, allIds, status, error, creando, errorCrear, lista, cargar, crear };
+  // id del usuario que se está borrando (para deshabilitar su botón) y el error del último intento.
+  const borrando = ref<number | null>(null);
+  const errorBorrar = ref<Problem | null>(null);
+
+  // Devuelve true si se borró. 409 = es uno mismo o el último admin; 404 = ya no existía.
+  async function borrar(id: number): Promise<boolean> {
+    borrando.value = id;
+    errorBorrar.value = null;
+    try {
+      await borrarUsuario(id);
+      const { [id]: _borrado, ...resto } = byId.value;
+      byId.value = resto;
+      allIds.value = allIds.value.filter((x) => x !== id);
+      return true;
+    } catch (e) {
+      errorBorrar.value = extraerProblem(e);
+      return false;
+    } finally {
+      borrando.value = null;
+    }
+  }
+
+  return {
+    byId,
+    allIds,
+    status,
+    error,
+    creando,
+    errorCrear,
+    borrando,
+    errorBorrar,
+    lista,
+    cargar,
+    crear,
+    borrar,
+  };
 });

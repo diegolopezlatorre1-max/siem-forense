@@ -37,6 +37,12 @@ class FakeUsuarios implements UsuariosRepository {
     this.lista.push(u);
     return u;
   }
+  async contarAdmins() {
+    return this.lista.filter((u) => u.rol === 'admin').length;
+  }
+  async borrar(id: number) {
+    this.lista = this.lista.filter((u) => u.id !== id);
+  }
 }
 
 class FakeRefresh implements RefreshTokensRepository {

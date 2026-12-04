@@ -1,0 +1,678 @@
+GUÍA DE CAMBIOS PARA LA EXPOSICIÓN - SIEM Forense
+==================================================
+Cómo hacer cambios en la web (frontend) y en la API (backend), carpeta a
+carpeta, con ejemplos listos para copiar. Están ordenados de más fácil a
+más difícil.
+
+Contenido
+  0. Antes de empezar: el mapa del proyecto y la rutina de trabajo
+  1. Ejemplo FÁCIL: cambiar un texto de la web
+  2. Ejemplo FÁCIL: cambiar cómo se ve una etiqueta o un color
+  3. Ejemplo FÁCIL: cambiar cada cuánto se refresca la pantalla
+  4. Ejemplo FÁCIL: BORRAR algo de la web (el botón "Borrar alertas")
+  5. Ejemplo SIN CÓDIGO: crear otro usuario (web y consola)
+  6. Ejemplo SIN CÓDIGO: crear o modificar una regla de detección
+  7. Ejemplo MEDIO: cambiar el mínimo de la contraseña (8 -> 10)
+  8. Ejemplo MEDIO: CONDICIONAL DE EDAD para crear usuario
+  9. Ejemplo AVANZADO: añadir un rol nuevo ("observador")
+ 10. Si algo sale mal
+ 11. Frases para explicar en la exposición
+ 12. Chuleta de comandos
+
+
+======================================================================
+0. ANTES DE EMPEZAR
+======================================================================
+
+0.1 EL MAPA: QUÉ HAY EN CADA CARPETA
+------------------------------------
+
+  packages/shared/src/        LAS REGLAS DE LOS DATOS (compartidas).
+                              Aquí se dice qué campos tiene un usuario,
+                              una alerta... y qué valores son válidos.
+                              Lo usan a la vez la web y la API.
+     auth.ts                  -> usuario, contraseña, login, crear usuario
+     comunes.ts               -> roles, severidades, tipos de evento
+
+  apps/web/src/               LA PÁGINA WEB (lo que se ve).
+     views/                   -> una pantalla por archivo
+                                 (UsuariosView.vue = pantalla Usuarios)
+     components/              -> piezas repetidas (chips, avisos, menú)
+     styles/tokens.css        -> los colores de toda la web
+     router/rutas.ts          -> qué pantallas existen y quién las ve
+     stores/  y  api/         -> piden los datos a la API (casi nunca
+                                 hace falta tocarlos)
+
+  apps/api/src/               EL SERVIDOR (la lógica y la seguridad).
+     modules/users/           -> crear y listar usuarios
+     modules/auth/            -> login y tabla de usuarios
+     common/errors/dominio.ts -> los tipos de error que puede devolver
+     database/migrations/     -> cambios en las tablas de la base de datos
+
+  apps/api/test/              PRUEBAS de la API (comprueban que todo va bien)
+
+  rules/                      LAS REGLAS DE DETECCIÓN (archivos .yml).
+                              Se cambian sin programar.
+
+
+0.2 EL CAMINO DE UN DATO (ejemplo: crear un usuario)
+---------------------------------------------------
+
+  [Pantalla]            [Reglas]              [Servidor]           [Base]
+  UsuariosView.vue  ->  CrearUsuarioSchema -> users.controller -> tabla
+  (formulario)          (shared/auth.ts)      (API)               usuarios
+
+  La regla de shared/auth.ts se comprueba DOS veces: primero en la web,
+  antes de enviar, y otra vez en la API al recibir. Así, aunque alguien
+  se salte la web, la API también lo rechaza.
+
+
+0.3 CÓMO SE LEE UN ARCHIVO .vue (las pantallas)
+-----------------------------------------------
+
+Todo archivo .vue tiene 3 partes:
+
+  <script setup lang="ts">   ... </script>    1) LÓGICA: variables y funciones
+  <template>                 ... </template>  2) LO QUE SE VE (HTML)
+  <style scoped>             ... </style>     3) COLORES Y TAMAÑOS (CSS)
+
+Lo que vas a ver dentro de <template>:
+
+  {{ nombre }}            muestra el valor de la variable "nombre"
+  v-if="condicion"        solo se muestra si la condición se cumple
+  v-for="u in lista"      repite el elemento una vez por cada elemento
+  v-model="clave"         conecta un campo con una variable
+  @click="crear"          al hacer clic, ejecuta la función crear
+  :disabled="x"           los dos puntos indican que el valor es código
+
+
+0.4 LA RUTINA (hazla SIEMPRE, en este orden)
+--------------------------------------------
+
+  Paso A. Abre una terminal en la carpeta del proyecto (D:\SIEM-forense).
+
+  Paso B. Crea una rama, para poder deshacer sin miedo:
+            git switch -c cambio/edad
+
+  Paso C. Busca dónde está lo que quieres cambiar:
+            En VS Code: Ctrl+Shift+F y escribe un texto que veas en la web.
+
+  Paso D. Haz el cambio y GUARDA el archivo (Ctrl+S).
+
+  Paso E. Comprueba que no rompiste nada:
+            pnpm typecheck      (errores de escritura en el código)
+            pnpm lint           (errores comunes)
+            pnpm test           (las pruebas siguen pasando)
+          Si los tres terminan sin "error" ni "FAIL", todo está bien.
+
+  Paso F. Míralo funcionando. Hay dos formas:
+          - Con Docker (en la VM Ubuntu, como en la demo):
+              docker compose up -d --build
+            y abre http://192.168.56.101
+          - En modo desarrollo (los cambios se ven al guardar):
+              pnpm --filter web dev
+            y abre http://localhost:5173 (necesita la API encendida).
+
+  Paso G. Si te gusta, guárdalo en Git:
+            git add <los archivos que cambiaste>
+            git commit -m "feat: lo que hiciste"
+
+
+======================================================================
+1. FÁCIL: CAMBIAR UN TEXTO DE LA WEB
+======================================================================
+
+Objetivo: que la pantalla de Inicio diga "Bienvenido, admin" en vez de
+"Hola, admin".
+
+  CARPETA: apps/web/src/views/
+  ARCHIVO: InicioView.vue
+
+  Busca esta línea:
+      <h1>Hola, {{ auth.usuario?.usuario }}</h1>
+
+  Cámbiala por:
+      <h1>Bienvenido, {{ auth.usuario?.usuario }}</h1>
+
+  Guarda y sigue la rutina (0.4). Solo has tocado el <template>, así que
+  no puede romperse nada más.
+
+
+======================================================================
+2. FÁCIL: CAMBIAR UNA ETIQUETA O UN COLOR
+======================================================================
+
+2.1 Cambiar el texto de las severidades (Baja, Media, Alta, Crítica)
+
+  CARPETA: apps/web/src/components/
+  ARCHIVO: etiquetas.ts
+
+  Antes:      critical: 'Crítica',
+  Después:    critical: 'CRÍTICA',
+
+  Afecta a TODAS las pantallas que muestran severidades, porque todas
+  usan este archivo.
+
+2.2 Cambiar un color
+
+  CARPETA: apps/web/src/styles/
+  ARCHIVO: tokens.css
+
+  Ahí están los colores con nombre, por ejemplo --color-primario o
+  --color-peligro. Si cambias el valor de una variable, cambia en toda la
+  web. Hay dos bloques: uno para el modo claro y otro para el oscuro.
+
+
+======================================================================
+3. FÁCIL: CAMBIAR CADA CUÁNTO SE REFRESCA LA PANTALLA
+======================================================================
+
+Ahora las pantallas Alertas y Eventos se recargan solas cada 4 segundos.
+
+  CARPETA: apps/web/src/views/
+  ARCHIVOS: AlertasView.vue  y  EventosView.vue
+
+  Busca:      }, 4000);
+  Cambia a:   }, 10000);        (10 segundos; el número va en milisegundos)
+
+
+======================================================================
+4. FÁCIL: BORRAR ALGO DE LA WEB (el botón "Borrar alertas")
+======================================================================
+
+Objetivo: quitar de la pantalla Alertas el botón que borra todas las
+alertas.
+
+  CARPETA: apps/web/src/views/
+  ARCHIVO: AlertasView.vue
+
+  1) En el <template>, borra este bloque completo:
+
+        <button
+          v-if="puedeBorrar"
+          type="button"
+          class="borrar-todas"
+          @click="borrarTodas"
+        >
+          Borrar alertas
+        </button>
+
+  2) En el <script setup>, borra lo que ya no se usa:
+
+        const puedeBorrar = computed(() => auth.rol === 'admin');
+
+        async function borrarTodas(): Promise<void> {
+          if (!window.confirm('¿Borrar TODAS las alertas? ...')) return;
+          await alerts.borrarTodas();
+        }
+
+  3) Ejecuta "pnpm lint". Si avisa de algo que ya no se usa (por ejemplo
+     "computed" o "auth"), bórralo también de los import de arriba.
+
+  Para explicarlo: "He quitado el botón de la web, pero la API sigue
+  protegida: DELETE /alerts solo lo puede usar un admin, aunque alguien
+  llame directamente a la API."
+
+
+======================================================================
+5. SIN CÓDIGO: CREAR OTRO USUARIO
+======================================================================
+
+5.1 Desde la web (lo más vistoso)
+  1) Entra como admin y abre "Usuarios".
+  2) Rellena usuario, contraseña (8 o más caracteres) y rol. Pulsa Crear.
+  3) Demo extra: crea otra vez el MISMO nombre. Debe salir
+     "Ese nombre de usuario ya existe" (la API responde 409).
+  4) Demo de permisos:
+     - Cierra sesión y entra con un ANALISTA. En el menú NO aparecen
+       "Verificar cadena" ni "Usuarios".
+     - Escribe a mano la dirección /admin: te lleva a la página 403.
+     - Entra con un AUDITOR: ve "Verificar cadena" pero no "Usuarios".
+
+5.2 Desde la consola (en la VM Ubuntu, dentro de ~/siem-forense)
+      docker compose exec api node dist/cli/crear-usuario.js pepe 'Clave-segura-1' analista
+  Roles posibles: admin, analista, auditor.
+  OJO: la consola NO pasa por las validaciones de la web (ni la de la
+  edad, si la añades). Es una herramienta solo para administradores.
+
+
+======================================================================
+6. SIN CÓDIGO: CREAR O MODIFICAR UNA REGLA DE DETECCIÓN
+======================================================================
+
+Es lo más propio de un SIEM y se hace sin programar.
+
+6.1 Modificar una regla existente (más sensible)
+
+  CARPETA: rules/
+  ARCHIVO: linux_ssh_fuerza_bruta.yml
+
+  Antes:      umbral: 5
+  Después:    umbral: 3
+
+  Ahora LINUX-001 salta con 3 fallos en 60 segundos en vez de 5.
+
+6.2 Crear una regla nueva
+
+  CARPETA: rules/
+  ARCHIVO NUEVO: linux_ssh_fuerza_bruta_agresiva.yml
+
+      id: LINUX-005
+      nombre: Fuerza bruta SSH agresiva
+      descripcion: 10 logins fallidos desde la misma IP en 20 segundos
+      event_type: login_failed
+      source: auth.log
+      agrupar_por: src_ip
+      umbral: 10
+      ventana_segundos: 20
+      severidad: critical
+      mitre: T1110
+
+  Reglas del formato:
+    id          LETRAS-3 números (LINUX-005, WIN-003...). No repetir.
+    event_type  login_failed | login_success | user_created
+    agrupar_por src_ip | usuario | host
+    severidad   low | medium | high | critical
+    mitre       T y 4 números, opcionalmente .3 números (T1110, T1110.001)
+
+6.3 Aplicarlo
+  El worker lee las reglas al ARRANCAR, así que hay que reconstruirlo:
+      docker compose up -d --build
+  Luego ataca desde Kali con Hydra y mira la alerta nueva en "Alertas".
+  Si el .yml tiene un error, el worker no arranca. Para ver por qué:
+      docker compose logs worker
+
+
+======================================================================
+7. MEDIO: CAMBIAR EL MÍNIMO DE LA CONTRASEÑA (8 -> 10)
+======================================================================
+
+Es un buen ensayo antes de la edad: es la MISMA idea (regla compartida +
+pantalla), pero más corta.
+
+  PASO 1 - La regla
+    CARPETA: packages/shared/src/
+    ARCHIVO: auth.ts
+    En CrearUsuarioSchema:
+      Antes:     clave: z.string().min(8).max(200),
+      Después:   clave: z.string().min(10).max(200),
+
+  PASO 2 - La pantalla
+    CARPETA: apps/web/src/views/
+    ARCHIVO: UsuariosView.vue
+    - Texto del campo:   contraseña (mín. 8)     ->  contraseña (mín. 10)
+    - Atributo:          minlength="8"           ->  minlength="10"
+    - Mensaje de error:  'La contraseña debe tener al menos 8 caracteres.'
+                     ->  'La contraseña debe tener al menos 10 caracteres.'
+
+  PASO 3 - Rutina (0.4) y probar: crea un usuario con una contraseña de 9
+  caracteres. Debe salir el error.
+
+
+======================================================================
+8. MEDIO: CONDICIONAL DE EDAD PARA CREAR USUARIO
+======================================================================
+
+Objetivo: no se puede crear un usuario menor de 18 años. La edad SOLO se
+comprueba; no se guarda en la base de datos (eso es el paso 8.6, opcional).
+
+Archivos que se tocan, en este orden:
+  1. packages/shared/src/auth.ts                 (la regla)
+  2. apps/web/src/views/UsuariosView.vue         (el campo y el mensaje)
+  3. apps/api/test/rbac.e2e-spec.ts              (arreglar una prueba)
+  4. apps/web/src/stores/users.spec.ts           (arreglar otra prueba)
+  (5. y 6. son opcionales)
+
+
+8.1 PASO 1 - LA REGLA
+---------------------
+  CARPETA: packages/shared/src/
+  ARCHIVO: auth.ts
+
+  Busca "export const CrearUsuarioSchema" y déjalo así:
+
+      export const EDAD_MINIMA = 18;
+
+      export const CrearUsuarioSchema = z
+        .object({
+          usuario: z.string().min(1).max(60),
+          clave: z.string().min(8).max(200),
+          rol: RolSchema,
+          edad: z.number().int().min(EDAD_MINIMA).max(120),
+        })
+        .strict();
+
+  Qué significa la línea nueva:
+      edad:            el formulario ahora trae un campo "edad"
+      z.number()       tiene que ser un número
+      .int()           entero (sin decimales)
+      .min(18)         ESTA ES LA CONDICIONAL: si es menor de 18, se rechaza
+      .max(120)        evita valores absurdos
+
+  Por qué hace falta: el esquema lleva .strict(), que rechaza cualquier
+  campo no declarado. Sin esta línea, la API rechazaría la "edad".
+
+
+8.2 PASO 2 - LA PANTALLA
+------------------------
+  CARPETA: apps/web/src/views/
+  ARCHIVO: UsuariosView.vue
+
+  a) Arriba del todo, en el import de @siem/shared, añade EDAD_MINIMA:
+
+      import { CrearUsuarioSchema, EDAD_MINIMA, type Rol, RolSchema } from '@siem/shared';
+
+  b) Debajo de  const rol = ref<Rol>('analista');  añade la variable:
+
+      const edad = ref<number | null>(null);
+
+  c) Sustituye la función crear() COMPLETA por esta:
+
+      async function crear(): Promise<void> {
+        aviso.value = null;
+        errorLocal.value = null;
+        const datos = CrearUsuarioSchema.safeParse({
+          usuario: usuario.value.trim(),
+          clave: clave.value,
+          rol: rol.value,
+          edad: edad.value,
+        });
+        if (!datos.success) {
+          const campo = datos.error.issues[0]?.path[0];
+          if (campo === 'edad') {
+            errorLocal.value = `Debe tener al menos ${EDAD_MINIMA} años para registrarse.`;
+          } else if (campo === 'clave') {
+            errorLocal.value = 'La contraseña debe tener al menos 8 caracteres.';
+          } else {
+            errorLocal.value = 'Revise el nombre de usuario (1 a 60 caracteres).';
+          }
+          return;
+        }
+        const creado = await users.crear(datos.data);
+        if (creado !== null) {
+          aviso.value = `Usuario «${creado.usuario}» creado con rol ${creado.rol}.`;
+          usuario.value = '';
+          clave.value = '';
+          edad.value = null;
+        }
+      }
+
+     Qué hace, en palabras:
+       1. Junta lo que escribió el usuario, también la edad.
+       2. Lo comprueba con la regla del paso 1 (safeParse).
+       3. Si falla, mira QUÉ campo falló y muestra el mensaje adecuado.
+       4. "return" -> se detiene y NO envía nada a la API.  (¡No lo borres!)
+       5. Si todo está bien, lo envía y limpia el formulario.
+
+  d) En el <template>, entre el campo "contraseña" y el "rol", añade:
+
+        <label>
+          edad
+          <input
+            v-model.number="edad"
+            type="number"
+            min="0"
+            max="120"
+            required
+          >
+        </label>
+
+     IMPORTANTE: es "v-model.number", no "v-model". El ".number"
+     convierte lo escrito en número. Sin él, llega el texto "20" y la regla
+     lo rechaza porque no es un número.
+
+
+8.3 PASO 3 - ARREGLAR LA PRUEBA DE LA API
+-----------------------------------------
+  CARPETA: apps/api/test/
+  ARCHIVO: rbac.e2e-spec.ts       (hacia la línea 69)
+
+  Antes:   .send({ usuario: nuevo, clave: 'Clave-nueva-123', rol: 'analista' })
+  Después: .send({ usuario: nuevo, clave: 'Clave-nueva-123', rol: 'analista', edad: 25 })
+
+  Por qué: esta prueba crea un usuario SIN edad. Con la regla nueva, la API
+  lo rechazaría y la prueba fallaría.
+
+
+8.4 PASO 4 - ARREGLAR LA PRUEBA DE LA WEB
+-----------------------------------------
+  CARPETA: apps/web/src/stores/
+  ARCHIVO: users.spec.ts           (hacia la línea 48)
+
+  Antes:   await store.crear({ usuario: 'audi', clave: 'una-clave-larga', rol: 'auditor' });
+  Después: await store.crear({ usuario: 'audi', clave: 'una-clave-larga', rol: 'auditor', edad: 30 });
+
+
+8.5 (OPCIONAL) LA CONDICIONAL CON UN "if" EN EL SERVIDOR
+--------------------------------------------------------
+Si en la exposición quieren VER un "if" en el backend, en vez de la regla
+.min(18):
+
+  a) CARPETA: apps/api/src/common/errors/
+     ARCHIVO: dominio.ts
+     Añade al final:
+
+      export class ReglaNegocioError extends ErrorDominio {
+        readonly status = 422;
+        readonly tipo = 'regla-negocio';
+      }
+
+  b) CARPETA: apps/api/src/modules/users/
+     ARCHIVO: users.controller.ts
+     - En el import de '@siem/shared' añade:  EDAD_MINIMA,
+     - Añade este import:
+         import { ReglaNegocioError } from '../../common/errors/dominio.js';
+     - En la función crear(), como PRIMERA línea dentro de las llaves:
+
+         if (dto.edad < EDAD_MINIMA) {
+           throw new ReglaNegocioError('Edad insuficiente', `Debe tener al menos ${EDAD_MINIMA} años`);
+         }
+
+  c) En packages/shared/src/auth.ts quita el .min(EDAD_MINIMA) de la edad:
+         edad: z.number().int().min(0).max(120),
+     (Si lo dejas, la regla rechaza al menor con un 400 antes de llegar al
+     "if", y el "if" nunca se ejecuta.)
+
+  d) En UsuariosView.vue, el mensaje "Debe tener al menos 18 años" ya no
+     saldrá en la web antes de enviar. La web enviará los datos, la API
+     responderá 422 y la pantalla mostrará el texto que devuelve la API.
+     Así queda claro que la condición vive en el servidor.
+
+  No hace falta try/catch: el proyecto tiene un "filtro de errores" global
+  (AllExceptionsFilter) que convierte ese throw en una respuesta 422.
+
+
+8.6 (OPCIONAL) GUARDAR LA EDAD EN LA BASE DE DATOS
+--------------------------------------------------
+Solo si te piden que quede guardada.
+
+  a) CARPETA: apps/api/src/database/migrations/
+     ARCHIVO NUEVO: 1760900500000-EdadUsuario.ts
+
+      import type { MigrationInterface, QueryRunner } from 'typeorm';
+
+      export class EdadUsuario1760900500000 implements MigrationInterface {
+        name = 'EdadUsuario1760900500000';
+
+        async up(q: QueryRunner): Promise<void> {
+          await q.query(`ALTER TABLE usuarios ADD COLUMN edad INTEGER`);
+        }
+
+        async down(q: QueryRunner): Promise<void> {
+          await q.query(`ALTER TABLE usuarios DROP COLUMN edad`);
+        }
+      }
+
+  b) CARPETA: apps/api/src/modules/auth/
+     ARCHIVO: usuario.entity.ts       (debajo de la columna "rol")
+
+      @Column({ type: 'integer', nullable: true })
+      edad: number | null;
+
+  c) MISMA CARPETA, ARCHIVO: usuarios.repository.ts
+     Dentro de "export interface NuevoUsuario" añade:
+      edad: number;
+
+  d) CARPETA: apps/api/src/modules/users/
+     ARCHIVO: users.controller.ts
+     En la línea que crea el usuario, añade edad:
+      const u = await this.usuarios.crear({ usuario: dto.usuario, clave_hash: await hash(dto.clave), rol: dto.rol, edad: dto.edad });
+
+  e) La migración se aplica sola al hacer  docker compose up -d --build
+     (el servicio "migrate"). Para comprobarlo, en la VM:
+      docker exec -it siem-postgres psql -U siem -d siem -c "SELECT usuario, edad FROM usuarios;"
+
+
+8.7 PROBARLO
+------------
+  1) Rutina 0.4: pnpm typecheck, pnpm lint, pnpm test.
+  2) docker compose up -d --build
+  3) En la web, como admin, abre "Usuarios":
+       - edad 16  -> mensaje "Debe tener al menos 18 años" y NO se crea.
+       - edad 20  -> se crea el usuario.
+  4) Demostrar que el SERVIDOR también lo impide (aunque se salte la web).
+     En PowerShell del PC:
+
+      $r = Invoke-RestMethod -Method Post -Uri http://192.168.56.101/api/v1/auth/login -ContentType 'application/json' -Body '{"usuario":"admin","clave":"<clave del admin>"}'
+      $h = @{ Authorization = "Bearer $($r.accessToken)" }
+      Invoke-RestMethod -Method Post -Uri http://192.168.56.101/api/v1/users -Headers $h -ContentType 'application/json' -Body '{"usuario":"menor","clave":"12345678","rol":"analista","edad":15}'
+
+     Debe dar error 400 (o 422 si usaste el "if" del 8.5).
+
+
+======================================================================
+9. AVANZADO: AÑADIR UN ROL NUEVO ("observador")
+======================================================================
+
+Un usuario que solo puede VER eventos y alertas, sin tocar nada. Sirve
+para enseñar que un cambio afecta a varias capas. Ensáyalo antes: toca
+más archivos.
+
+  PASO 1 - CARPETA: packages/shared/src/      ARCHIVO: comunes.ts
+      Antes:    export const RolSchema = z.enum(['admin', 'analista', 'auditor']);
+      Después:  export const RolSchema = z.enum(['admin', 'analista', 'auditor', 'observador']);
+
+  PASO 2 - La base de datos solo admite 3 roles (una restricción CHECK).
+      CARPETA: apps/api/src/database/migrations/
+      ARCHIVO NUEVO: 1760900600000-RolObservador.ts
+
+      import type { MigrationInterface, QueryRunner } from 'typeorm';
+
+      export class RolObservador1760900600000 implements MigrationInterface {
+        name = 'RolObservador1760900600000';
+
+        async up(q: QueryRunner): Promise<void> {
+          await q.query(`ALTER TABLE usuarios DROP CONSTRAINT usuarios_rol_chk`);
+          await q.query(`ALTER TABLE usuarios ADD CONSTRAINT usuarios_rol_chk CHECK (rol IN ('admin', 'analista', 'auditor', 'observador'))`);
+        }
+
+        async down(q: QueryRunner): Promise<void> {
+          await q.query(`ALTER TABLE usuarios DROP CONSTRAINT usuarios_rol_chk`);
+          await q.query(`ALTER TABLE usuarios ADD CONSTRAINT usuarios_rol_chk CHECK (rol IN ('admin', 'analista', 'auditor'))`);
+        }
+      }
+
+  PASO 3 - Dejarle entrar a las pantallas de solo lectura.
+      CARPETA: apps/api/src/common/auth/      ARCHIVO: decoradores.ts
+      Busca la línea de "Autenticado" y añade 'observador' a la lista:
+         ['admin', 'analista', 'auditor', 'observador']
+
+  PASO 4 - La pantalla Usuarios: descripción del rol.
+      CARPETA: apps/web/src/views/            ARCHIVO: UsuariosView.vue
+      En QUE_PUEDE añade una línea:
+         observador: 'solo ver eventos y alertas',
+      (Si no la añades, "pnpm typecheck" te avisará. Es a propósito: así
+      nadie se olvida de describir un rol.)
+
+  PASO 5 - (opcional) Un color para su chip, en el <style> del mismo archivo:
+      .rol-observador {
+        background: var(--color-superficie-2);
+        color: var(--color-texto-2);
+      }
+
+  PASO 6 - Rutina 0.4, docker compose up -d --build. Crea un observador y
+  entra con él. Ve Eventos, Alertas y Línea de tiempo, pero no Usuarios ni
+  Verificar cadena, y no puede asignarse alertas.
+
+
+======================================================================
+10. SI ALGO SALE MAL
+======================================================================
+
+  "pnpm typecheck" da error
+     Lee la primera línea: dice el archivo y la línea, p. ej.
+     UsuariosView.vue:35:7. Casi siempre es un nombre mal escrito, falta
+     un import, sobra o falta una llave }, o falta una coma.
+
+  La web no muestra el cambio
+     - Con Docker: ¿ejecutaste  docker compose up -d --build ?
+     - Recarga sin caché: Ctrl+F5.
+
+  La API responde 400 al crear un usuario
+     Algún dato no cumple la regla, o sobra un campo que no está en el
+     esquema (por el .strict()). Mira la pestaña "Red" del navegador
+     (F12): la respuesta dice qué campo falló.
+
+  El worker no arranca después de tocar una regla
+     docker compose logs worker  -> suele ser un error en el .yml
+     (un id repetido o una severidad mal escrita).
+
+  Quiero deshacer TODO lo que cambié y no he hecho commit
+     git status                     (ver qué cambiaste)
+     git stash                      (lo guarda aparte, no lo borra)
+     git switch dev                 (volver a la rama buena)
+     Para recuperarlo después:  git stash pop
+
+  Quiero volver a la versión buena para la demo
+     git switch dev        (o main, la que uses para presentar)
+     docker compose up -d --build
+
+
+======================================================================
+11. FRASES PARA EXPLICAR EN LA EXPOSICIÓN
+======================================================================
+
+  - "La regla de la edad está en UN solo sitio, el esquema compartido.
+     La web la usa para avisar rápido y la API para proteger. Nunca se
+     confía solo en la web."
+
+  - "Si alguien se salta la web y llama directamente a la API, el
+     servidor vuelve a validar y responde 400."
+
+  - "El menú se construye con los mismos permisos que las rutas, así que
+     un analista nunca ve un enlace que le dé 403."
+
+  - "Las reglas de detección son archivos YAML: un analista puede añadir
+     una regla nueva sin programar."
+
+  - "La base de datos se cambia con migraciones versionadas: cada cambio
+     tiene su 'up' para aplicarlo y su 'down' para deshacerlo."
+
+  - "Las pruebas automáticas avisaron de que tenía que actualizar dos
+     tests al añadir la edad. Para eso sirven."
+
+  - "Los errores se devuelven siempre con el mismo formato
+     (problem+json), así la web sabe mostrarlos sin casos especiales."
+
+
+======================================================================
+12. CHULETA DE COMANDOS
+======================================================================
+
+  git switch -c cambio/nombre         crear una rama para el cambio
+  git status                          ver qué archivos cambiaste
+  git diff                            ver exactamente qué cambiaste
+
+  pnpm typecheck                      ¿hay errores de escritura?
+  pnpm lint                           ¿errores comunes?
+  pnpm test                           ¿pasan las pruebas?
+
+  pnpm --filter web dev               web en modo desarrollo (localhost:5173)
+  docker compose up -d --build        reconstruir y levantar todo
+  docker compose ps                   ver qué está encendido
+  docker compose logs api             ver errores de la API
+  docker compose logs worker          ver errores del worker (reglas)
+
+  git add <archivos>                  preparar para guardar
+  git commit -m "mensaje"             guardar en Git
+  git push                            subir a GitHub

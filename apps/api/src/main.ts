@@ -10,6 +10,7 @@ import { montarOpenApi } from './common/openapi.js';
 import { configurarApp } from './configurar-app.js';
 import { ConfigService } from './config/config.service.js';
 
+
 const app = await oSalir(() =>
   NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true, bodyParser: false, abortOnError: false }),
 );

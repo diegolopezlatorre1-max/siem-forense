@@ -1,0 +1,133 @@
+================================================================
+  SIEM FORENSE - EXPLICACION DEL CODIGO (lo mas importante)
+  Las 3 piezas que forman el nucleo del sistema.
+  Para la defensa: explica estas 3 y has explicado el corazon del SIEM.
+================================================================
+
+
+EL RECORRIDO DE UN EVENTO (mapa mental)
+----------------------------------------------------------------
+  Agente -> POST /ingest
+     |
+     v
+  [ingesta.service.ts]  guarda evento + sella cadena (1 transaccion)   <- ACID + forense
+     |
+     v  encola en Redis
+  [worker] -> [deteccion.service.ts] -> [engine.ts]  evalua reglas     <- deteccion
+     |
+     v  si supera el umbral
+  crea ALERTA (anti-duplicados) -> aparece en la web
+
+  Tres palabras: INGESTA SELLADA . MOTOR DE VENTANA . VERIFICACION DE CADENA
+
+
+================================================================
+  1) LA INGESTA: recibir y sellar en una transaccion
+  Archivo: apps/api/src/modules/events/ingesta.service.ts
+================================================================
+Es la puerta de entrada. Cuando un agente manda un evento, pasan dos cosas
+ATOMICAS (o las dos, o ninguna):
+
+  resultado = await this.ds.transaction(async (em) => {
+    const id = await this.eventos.insertar({ ...evento, ... }, em);   // 1. guarda el evento
+    const secuencia = await this.forense.sellar(em, { ... });         // 2. lo sella en la cadena
+    return { id, secuencia };
+  });
+
+LO CLAVE:
+  - TODO EN UNA TRANSACCION: guardar el evento y sellarlo es indivisible.
+    No puede existir un evento sin su sello, ni un sello sin su evento.
+    Integridad ACID (requisito B2 del CORE).
+  - ANTI-DUPLICADOS: si llega dos veces el mismo event_id, PostgreSQL lanza el
+    error 23505 (unicidad) y respondemos 409 (ya recibido), no un error. Por eso
+    reenviar no duplica.
+  - RESILIENCIA CON REDIS: si Redis esta caido, el evento YA quedo guardado; solo
+    falla el encolado y el worker lo reevalua al arrancar. La ingesta no se cuelga.
+
+FRASE DEFENSA:
+  "La ingesta guarda el evento y lo sella en la cadena forense dentro de una
+   misma transaccion: es imposible que un evento entre sin quedar protegido."
+
+
+================================================================
+  2) EL MOTOR DE DETECCION: una funcion pura
+  Archivo: apps/api/src/modules/detection/engine.ts
+================================================================
+Es el cerebro que decide si hay ataque. Es una FUNCION PURA (sin base de datos,
+sin NestJS): facil de probar y de razonar.
+
+  export function evaluar(regla, eventos): AlertaNueva[]
+
+COMO FUNCIONA, EN 3 PASOS:
+
+  1. AGRUPA los eventos por el campo de la regla (agrupar_por).
+     LINUX-001 agrupa por src_ip; LINUX-003 por usuario. Solo mira el tipo
+     de evento correcto (p. ej. login_failed).
+
+  2. VENTANA DESLIZANTE (lo mas ingenioso):
+       activos.push(e);
+       while (e.ts - activos[0].ts > ventanaMs) activos.shift();
+     Mantiene una "ventana" de eventos recientes. Segun avanza en el tiempo,
+     descarta los que quedaron fuera (p. ej. mas de 60s atras). Asi sabe cuantos
+     eventos hay DENTRO del mismo intervalo.
+
+  3. COMPARA CON EL UMBRAL: si en la ventana hay >= umbral eventos (5 para fuerza
+     bruta), crea la alerta y reinicia el contador.
+
+POR QUE UN ATAQUE DISPARA VARIAS ALERTAS:
+  Cada regla pasa por este mismo motor con distinto agrupar_por / umbral / ventana.
+  12 fallos SSH disparan LINUX-001 (por IP, rapido), LINUX-002 (por IP, lento) y
+  LINUX-003 (por usuario). No son duplicados: son tres lecturas del mismo incidente.
+
+FRASE DEFENSA:
+  "El motor usa una ventana deslizante: cuenta cuantos eventos del mismo grupo
+   caben en el intervalo de la regla. Si superan el umbral, genera la alerta. Es
+   una funcion pura, sin dependencias, asi que la pruebo de forma aislada."
+
+
+================================================================
+  3) LA CADENA FORENSE: el diferenciador
+  Archivo: apps/api/src/modules/forensics/forense.service.ts
+================================================================
+Esto hace tu SIEM "forense" y no uno normal. Cada evento se encadena al anterior
+con un HMAC, como una cadena de bloques.
+
+SELLAR (al entrar cada evento):
+  await em.query('SELECT pg_advisory_xact_lock($1)', [LOCK_CADENA]);  // un sello a la vez
+  const prevHash = tail[0] ? tail[0].hash : this.hashGenesis();       // engancha al anterior
+  const secuencia = ...+1;
+  const hash = this.hashEslabon(prevHash, secuencia, this.canonico(evento));
+  await em.insert(EslabonEntity, { secuencia, evento_id, hash_anterior: prevHash, hash });
+
+LAS 3 IDEAS CLAVE:
+  - ENCADENADO: el hash de cada eslabon incluye el hash del ANTERIOR. Si alteras
+    un evento del medio, su hash cambia y TODOS los siguientes dejan de cuadrar
+    -> la manipulacion es detectable.
+  - HMAC CON CLAVE SECRETA: createHmac('sha256', CLAVE_FORENSE). Un atacante NO
+    puede recalcular la cadena sin esa clave. (Por eso HMAC y no SHA-256 a secas.)
+  - BLOQUEO PESIMISTA: pg_advisory_xact_lock garantiza que, aunque lleguen 100
+    eventos a la vez, se sellan de uno en uno y la cadena no se corrompe
+    (requisito B2 del CORE).
+
+VERIFICAR (comprobar que nadie toco nada) detecta 4 manipulaciones:
+  if (secuencia !== esperado)        -> 'eslabon_faltante'   // borraron un eslabon
+  if (!f.event_id)                   -> 'evento_alterado'    // borraron el evento
+  if (f.hash_anterior !== prevHash)  -> 'cadena_rota'        // el enganche no cuadra
+  if (hashRecalculado !== f.hash)    -> 'evento_alterado'    // cambiaron el contenido
+
+FRASE DEFENSA (la mas potente):
+  "Cada evento se sella con un HMAC que incluye el hash del evento anterior,
+   formando una cadena. Si alguien modifica, borra o inserta un evento, la cadena
+   se rompe y la verificacion lo detecta senalando exactamente donde. Como uso
+   HMAC con una clave secreta, nadie puede recalcular la cadena para ocultar la
+   manipulacion. Eso es lo que da valor legal a la evidencia."
+
+
+================================================================
+  RESUMEN
+================================================================
+  INGESTA (ingesta.service.ts) .... recibe y sella en una transaccion (ACID+forense)
+  MOTOR   (engine.ts) ............. funcion pura, ventana deslizante (deteccion)
+  FORENSE (forense.service.ts) .... encadena con HMAC y verifica (integridad legal)
+
+  Si solo explicas estas tres, has explicado el nucleo del SIEM.

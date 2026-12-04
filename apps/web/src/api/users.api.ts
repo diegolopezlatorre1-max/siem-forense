@@ -13,3 +13,8 @@ export async function crearUsuario(datos: CrearUsuario): Promise<UsuarioPublico>
   const { data } = await http.post('/users', datos);
   return UsuarioPublicoSchema.parse(data);
 }
+
+// DELETE /users/:id (solo admin). 409 si es uno mismo o el último admin.
+export async function borrarUsuario(id: number): Promise<void> {
+  await http.delete(`/users/${id}`);
+}

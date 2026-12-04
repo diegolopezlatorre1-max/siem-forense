@@ -1,6 +1,7 @@
 import { setActivePinia, createPinia } from 'pinia';
 import { AxiosError, AxiosHeaders } from 'axios';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { CrearUsuario } from '@siem/shared';
 
 import { useUsersStore } from './users.js';
 
@@ -45,7 +46,17 @@ describe('useUsersStore', () => {
     await store.cargar();
     vi.mocked(crearUsuario).mockResolvedValue({ id: 3, usuario: 'audi', rol: 'auditor' });
 
-    const creado = await store.crear({ usuario: 'audi', clave: 'una-clave-larga', rol: 'auditor', edad: 30 });
+    const creado = await store.crear({
+      usuario: 'audi',
+      clave: 'una-clave-larga',
+      rol: 'auditor',
+      // edad: 30,
+      apodo: 'audi',
+      personaAsignada: 'carlos',
+      // codigoEmpleado: 'EMP0042',
+      // phoneNumber: '3128580480',
+      // email: 'diego@example.com',
+    } as CrearUsuario); // "as": vale con edad/apodo/email comentados o no en auth.ts
 
     expect(creado?.id).toBe(3);
     expect(store.lista.map((u) => u.usuario)).toEqual(['admin', 'ana', 'audi']);
@@ -57,7 +68,17 @@ describe('useUsersStore', () => {
     await store.cargar();
     vi.mocked(crearUsuario).mockRejectedValue(errorHttp(409, 'Conflict'));
 
-    const creado = await store.crear({ usuario: 'ana', clave: 'una-clave-larga', rol: 'analista', edad: 30 });
+    const creado = await store.crear({
+      usuario: 'ana',
+      clave: 'una-clave-larga',
+      rol: 'analista',
+      // edad: 30,
+      apodo: 'ana',
+      // codigoEmpleado: 'EMP0042',
+      // phoneNumber: '3128580480',
+      // personaAsignada: 'carlos'
+      // email: 'diego@example.com',
+    } as CrearUsuario);
 
     expect(creado).toBeNull();
     expect(store.errorCrear?.status).toBe(409);
